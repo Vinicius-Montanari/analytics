@@ -1,5 +1,5 @@
 FROM php:8.2-apache
-RUN docker-php-ext-install pdo_mysql && a2enmod rewrite
+RUN docker-php-ext-install pdo_mysql && a2enmod rewrite headers
 COPY . /var/www/html/
 # DocumentRoot do vhost padrão precisa apontar para public/ (senão o vhost
 # 000-default.conf, com DocumentRoot /var/www/html, sobrepõe o do conf-available).
