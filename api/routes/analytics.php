@@ -1,0 +1,101 @@
+<?php
+$method = $_SERVER['REQUEST_METHOD'];
+$sub = segment(1); // login | me | logout | overview | timeseries | sources | funnel | breakdown
+
+// POST /api/analytics/login
+if ($method === 'POST' && $sub === 'login') {
+    $b = body();
+    if (empty($b['email']) || empty($b['password'])) json_err('Email e senha são obrigatórios');
+    $st = pdo()->prepare('SELECT * FROM analytics_clientes WHERE email = ? AND ativo = 1');
+    $st->execute([strtolower(trim($b['email']))]);
+    $c = $st->fetch();
+    if (!$c || !password_verify($b['password'], $c['password_hash'])) json_err('Email ou senha incorretos', 401);
+    $token = bin2hex(random_bytes(32));
+    $expires = date('Y-m-d H:i:s', strtotime('+30 days'));
+    pdo()->prepare('INSERT INTO analytics_sessoes (cliente_id, token, expires_at) VALUES (?,?,?)')
+         ->execute([$c['id'], $token, $expires]);
+    json_ok(['token' => $token, 'cliente' => ['id' => $c['id'], 'nome' => $c['nome'], 'email' => $c['email']]]);
+}
+
+// GET /api/analytics/me
+if ($method === 'GET' && $sub === 'me') {
+    json_ok(authCliente());
+}
+
+// DELETE /api/analytics/logout
+if ($method === 'DELETE' && $sub === 'logout') {
+    $h = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+    if (str_starts_with($h, 'Bearer ')) {
+        pdo()->prepare('DELETE FROM analytics_sessoes WHERE token = ?')->execute([trim(substr($h, 7))]);
+    }
+    json_ok(['logged_out' => true]);
+}
+
+// Todas as rotas abaixo exigem cliente logado e filtram pelo site dele.
+if ($method === 'GET' && in_array($sub, ['overview','timeseries','sources','funnel','breakdown'], true)) {
+    $cliente = authCliente();
+    if (!$cliente['site']) json_err('Cliente sem site', 404);
+    $siteId = (int) $cliente['site']['id'];
+
+    $range = $_GET['range'] ?? '30d';
+    $days = ['7d' => 7, '30d' => 30, '90d' => 90][$range] ?? 30;
+    $since = date('Y-m-d 00:00:00', strtotime("-$days days"));
+
+    $q = function (string $sql, array $args) {
+        $st = pdo()->prepare($sql); $st->execute($args); return $st;
+    };
+
+    if ($sub === 'overview') {
+        $visitas = $q("SELECT COUNT(*) FROM analytics_events WHERE site_id=? AND tipo='pageview' AND created_at>=?", [$siteId, $since])->fetchColumn();
+        $visitantes = $q("SELECT COUNT(DISTINCT visitor_id) FROM analytics_events WHERE site_id=? AND tipo='pageview' AND created_at>=?", [$siteId, $since])->fetchColumn();
+        $wa = $q("SELECT COUNT(*) FROM analytics_events WHERE site_id=? AND tipo='whatsapp_click' AND created_at>=?", [$siteId, $since])->fetchColumn();
+        $ck = $q("SELECT COUNT(*) FROM analytics_events WHERE site_id=? AND tipo='checkout_click' AND created_at>=?", [$siteId, $since])->fetchColumn();
+        $plays = $q("SELECT COUNT(*) FROM analytics_events WHERE site_id=? AND tipo='video_play' AND created_at>=?", [$siteId, $since])->fetchColumn();
+        $conv = $visitas > 0 ? round(($wa / $visitas) * 100, 1) : 0;
+        json_ok(['range'=>$range,'visitas'=>(int)$visitas,'visitantes'=>(int)$visitantes,'whatsapp'=>(int)$wa,'checkout'=>(int)$ck,'video_plays'=>(int)$plays,'conversao'=>$conv]);
+    }
+
+    if ($sub === 'timeseries') {
+        $rows = $q("SELECT DATE(created_at) d, COUNT(*) visitas, COUNT(DISTINCT visitor_id) visitantes
+                    FROM analytics_events WHERE site_id=? AND tipo='pageview' AND created_at>=?
+                    GROUP BY DATE(created_at) ORDER BY d", [$siteId, $since])->fetchAll();
+        json_ok(['range'=>$range,'series'=>$rows]);
+    }
+
+    if ($sub === 'sources') {
+        $rows = $q("SELECT COALESCE(NULLIF(utm_source,''),'direto') fonte,
+                           COALESCE(NULLIF(utm_campaign,''),'—') campanha, COUNT(*) visitas
+                    FROM analytics_events WHERE site_id=? AND tipo='pageview' AND created_at>=?
+                    GROUP BY fonte, campanha ORDER BY visitas DESC LIMIT 20", [$siteId, $since])->fetchAll();
+        json_ok(['range'=>$range,'sources'=>$rows]);
+    }
+
+    if ($sub === 'funnel') {
+        $u = function (string $tipo, ?string $label) use ($q, $siteId, $since) {
+            $sql = "SELECT COUNT(DISTINCT visitor_id) FROM analytics_events WHERE site_id=? AND tipo=? AND created_at>=?";
+            $args = [$siteId, $tipo, $since];
+            if ($label !== null) { $sql .= " AND label=?"; $args[] = $label; }
+            return (int) $q($sql, $args)->fetchColumn();
+        };
+        json_ok(['range'=>$range,'funnel'=>[
+            ['etapa'=>'Visitaram','valor'=>$u('pageview',null)],
+            ['etapa'=>'Chegaram ao preço','valor'=>$u('scroll','price')],
+            ['etapa'=>'Clicaram no WhatsApp','valor'=>$u('whatsapp_click',null)],
+            ['etapa'=>'Clicaram no checkout','valor'=>$u('checkout_click',null)],
+        ]]);
+    }
+
+    if ($sub === 'breakdown') {
+        $dim = $_GET['dim'] ?? 'device';
+        if ($dim === 'device') {
+            $rows = $q("SELECT device chave, COUNT(*) total FROM analytics_events WHERE site_id=? AND tipo='pageview' AND created_at>=? GROUP BY device ORDER BY total DESC", [$siteId, $since])->fetchAll();
+        } elseif ($dim === 'video') {
+            $rows = $q("SELECT label chave, COUNT(*) total FROM analytics_events WHERE site_id=? AND tipo='video_play' AND created_at>=? GROUP BY label ORDER BY total DESC", [$siteId, $since])->fetchAll();
+        } else {
+            json_err('dim inválida', 400);
+        }
+        json_ok(['range'=>$range,'dim'=>$dim,'breakdown'=>$rows]);
+    }
+}
+
+json_err('Not found', 404);

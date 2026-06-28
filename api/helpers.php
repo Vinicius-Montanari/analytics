@@ -1,0 +1,55 @@
+<?php
+function cors(): void {
+    header('Access-Control-Allow-Origin: *');
+    header('Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS');
+    header('Access-Control-Allow-Headers: Content-Type, Authorization');
+    header('Access-Control-Max-Age: 86400');
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
+}
+function json_ok(mixed $data, int $code = 200): never {
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    exit;
+}
+function json_err(string $msg, int $code = 400): never {
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => $msg], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+function body(): array {
+    $raw = file_get_contents('php://input');
+    return $raw ? (json_decode($raw, true) ?? []) : [];
+}
+function segment(int $n): string {
+    $path = $_SERVER['PATH_INFO'] ?? '';
+    if ($path === '') {
+        $uri = strtok($_SERVER['REQUEST_URI'] ?? '', '?');
+        $uri = preg_replace('#^/+api/?#', '', $uri);
+        $path = '/' . $uri;
+    }
+    $parts = explode('/', trim($path, '/'));
+    return $parts[$n] ?? '';
+}
+// Auth ISOLADA do cliente (nunca toca `usuarios`/CRM)
+function authCliente(): array {
+    $header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+    if (!str_starts_with($header, 'Bearer ')) json_err('Não autorizado', 401);
+    $token = trim(substr($header, 7));
+    if ($token === '') json_err('Token inválido', 401);
+    $st = pdo()->prepare(
+        'SELECT c.id, c.nome, c.email
+         FROM analytics_sessoes s
+         JOIN analytics_clientes c ON c.id = s.cliente_id
+         WHERE s.token = ? AND s.expires_at > NOW() AND c.ativo = 1'
+    );
+    $st->execute([$token]);
+    $cliente = $st->fetch();
+    if (!$cliente) json_err('Sessão inválida ou expirada', 401);
+    // anexa o site do cliente (1:1 nesta fase; pega o primeiro)
+    $st2 = pdo()->prepare('SELECT id, nome, site_key, dominio FROM analytics_sites WHERE cliente_id = ? ORDER BY id LIMIT 1');
+    $st2->execute([$cliente['id']]);
+    $cliente['site'] = $st2->fetch() ?: null;
+    return $cliente;
+}

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analytics · Framelink</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+  <!-- LOGIN -->
+  <section id="login" class="login">
+    <form id="loginForm" class="login-card">
+      <div class="brand">Frame<span>link</span></div>
+      <div class="login-sub">Painel de métricas</div>
+      <input id="email" type="email" placeholder="E-mail" autocomplete="username" required>
+      <input id="password" type="password" placeholder="Senha" autocomplete="current-password" required>
+      <button type="submit">Entrar</button>
+      <div id="loginErr" class="err"></div>
+    </form>
+  </section>
+
+  <!-- DASHBOARD -->
+  <main id="dash" class="dash hidden">
+    <header class="topbar">
+      <div class="brand sm">Frame<span>link</span> · <em id="siteName"></em></div>
+      <div class="topbar-right">
+        <select id="range">
+          <option value="7d">7 dias</option>
+          <option value="30d" selected>30 dias</option>
+          <option value="90d">90 dias</option>
+        </select>
+        <button id="logout" class="ghost">Sair</button>
+      </div>
+    </header>
+
+    <section class="kpis" id="kpis"></section>
+
+    <section class="grid">
+      <div class="card wide"><h3>Visitas no tempo</h3><canvas id="chartVisitas"></canvas></div>
+      <div class="card"><h3>Funil</h3><div id="funnel" class="funnel"></div></div>
+      <div class="card"><h3>Origem do tráfego</h3><div id="sources" class="table"></div></div>
+      <div class="card"><h3>Dispositivo</h3><canvas id="chartDevice"></canvas></div>
+      <div class="card"><h3>Vídeos</h3><div id="videos" class="table"></div></div>
+    </section>
+  </main>
+</body>
+</html>
