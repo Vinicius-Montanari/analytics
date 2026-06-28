@@ -86,6 +86,10 @@ try {
     echo "✓ Site Daniela — SITE_KEY: $siteKey\n";
     echo "  (cole esse SITE_KEY no assets/track.js da LP)\n\n";
 
+    // Limpeza pontual dos eventos de teste de validação (visitor_id que não existem em tráfego real)
+    $del = $db->exec("DELETE FROM analytics_events WHERE visitor_id IN ('testA','testB','testC')");
+    echo "✓ Eventos de teste removidos: $del\n\n";
+
     echo "Tabelas: " . implode(', ', $db->query("SHOW TABLES LIKE 'analytics\\_%'")->fetchAll(PDO::FETCH_COLUMN)) . "\n";
     echo "\n✅ Setup OK. APAGUE api/setup.php depois.\n";
 } catch (PDOException $e) {
