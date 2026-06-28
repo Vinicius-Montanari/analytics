@@ -32,9 +32,19 @@ function segment(int $n): string {
     $parts = explode('/', trim($path, '/'));
     return $parts[$n] ?? '';
 }
+// Lê o header Authorization de forma robusta (Apache às vezes não o repassa ao PHP).
+function auth_header(): string {
+    $h = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if ($h === '' && function_exists('apache_request_headers')) {
+        $hdrs = apache_request_headers();
+        $h = $hdrs['Authorization'] ?? $hdrs['authorization'] ?? '';
+    }
+    return $h;
+}
+
 // Auth ISOLADA do cliente (nunca toca `usuarios`/CRM)
 function authCliente(): array {
-    $header = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+    $header = auth_header();
     if (!str_starts_with($header, 'Bearer ')) json_err('Não autorizado', 401);
     $token = trim(substr($header, 7));
     if ($token === '') json_err('Token inválido', 401);

@@ -24,7 +24,7 @@ if ($method === 'GET' && $sub === 'me') {
 
 // DELETE /api/analytics/logout
 if ($method === 'DELETE' && $sub === 'logout') {
-    $h = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+    $h = auth_header();
     if (str_starts_with($h, 'Bearer ')) {
         pdo()->prepare('DELETE FROM analytics_sessoes WHERE token = ?')->execute([trim(substr($h, 7))]);
     }

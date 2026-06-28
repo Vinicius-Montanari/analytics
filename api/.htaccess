@@ -1,5 +1,10 @@
 Options -Indexes
 RewriteEngine On
+# Repassa o header Authorization ao PHP (Apache às vezes o remove)
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+# Arquivos reais (ex.: setup.php) passam direto
 RewriteCond %{REQUEST_FILENAME} -f
 RewriteRule ^ - [L]
+# Resto vai pro router
 RewriteRule ^ index.php [QSA,L]
