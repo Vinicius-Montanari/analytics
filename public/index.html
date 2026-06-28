@@ -23,6 +23,18 @@
     </form>
   </section>
 
+  <!-- TROCAR SENHA (1º acesso) -->
+  <section id="changepw" class="login hidden">
+    <form id="cpwForm" class="login-card">
+      <div class="brand">Frame<span>link</span></div>
+      <div class="login-sub">Defina sua nova senha</div>
+      <input id="newpw" type="password" placeholder="Nova senha (mín. 8 caracteres)" autocomplete="new-password" minlength="8" required>
+      <input id="newpw2" type="password" placeholder="Confirmar nova senha" autocomplete="new-password" required>
+      <button type="submit">Salvar e entrar</button>
+      <div id="cpwErr" class="err"></div>
+    </form>
+  </section>
+
   <!-- DASHBOARD -->
   <main id="dash" class="dash hidden">
     <header class="topbar">

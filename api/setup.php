@@ -14,6 +14,8 @@ try {
       ativo TINYINT(1) DEFAULT 1,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // Flag de "trocar senha no 1º acesso" (idempotente: ignora se a coluna já existe)
+    try { $db->exec("ALTER TABLE analytics_clientes ADD COLUMN must_change_password TINYINT(1) NOT NULL DEFAULT 1"); } catch (PDOException) {}
     echo "✓ analytics_clientes\n";
 
     $db->exec("CREATE TABLE IF NOT EXISTS analytics_sessoes (

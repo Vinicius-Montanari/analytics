@@ -7,7 +7,11 @@
   var el = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function authHeaders() { return { "Authorization": "Bearer " + token }; }
-  function show(view) { el("login").classList.toggle("hidden", view === "dash"); el("dash").classList.toggle("hidden", view !== "dash"); }
+  function show(view) {
+    el("login").classList.toggle("hidden", view !== "login");
+    el("changepw").classList.toggle("hidden", view !== "changepw");
+    el("dash").classList.toggle("hidden", view !== "dash");
+  }
 
   async function api(path) {
     var r = await fetch(API + path + (path.indexOf("?") > -1 ? "&" : "?") + "range=" + el("range").value, { headers: authHeaders() });
@@ -27,6 +31,22 @@
     } catch (e) { el("loginErr").textContent = "Erro de conexão"; }
   });
 
+  // TROCAR SENHA (1º acesso)
+  el("cpwForm").addEventListener("submit", async function (e) {
+    e.preventDefault(); el("cpwErr").textContent = "";
+    var n1 = el("newpw").value, n2 = el("newpw2").value;
+    if (n1.length < 8) { el("cpwErr").textContent = "Mínimo 8 caracteres"; return; }
+    if (n1 !== n2) { el("cpwErr").textContent = "As senhas não coincidem"; return; }
+    try {
+      var r = await fetch(API + "/change-password", { method: "POST",
+        headers: Object.assign({ "Content-Type": "application/json" }, authHeaders()),
+        body: JSON.stringify({ new_password: n1 }) });
+      var d = await r.json();
+      if (!r.ok) { el("cpwErr").textContent = d.error || "Falha ao trocar a senha"; return; }
+      el("newpw").value = ""; el("newpw2").value = ""; boot();
+    } catch (e) { el("cpwErr").textContent = "Erro de conexão"; }
+  });
+
   function logout() {
     try { fetch(API + "/logout", { method: "DELETE", headers: authHeaders() }); } catch (e) {}
     localStorage.removeItem(TKEY); token = null; show("login");
@@ -38,6 +58,7 @@
     try {
       var me = await (await fetch(API + "/me", { headers: authHeaders() })).json();
       if (me.error) { logout(); return; }
+      if (me.must_change_password) { show("changepw"); return; }
       el("siteName").textContent = me.site ? me.site.nome : me.nome;
       show("dash"); loadAll();
     } catch (e) { logout(); }

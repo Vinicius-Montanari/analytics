@@ -39,7 +39,7 @@ function authCliente(): array {
     $token = trim(substr($header, 7));
     if ($token === '') json_err('Token inválido', 401);
     $st = pdo()->prepare(
-        'SELECT c.id, c.nome, c.email
+        'SELECT c.id, c.nome, c.email, c.must_change_password
          FROM analytics_sessoes s
          JOIN analytics_clientes c ON c.id = s.cliente_id
          WHERE s.token = ? AND s.expires_at > NOW() AND c.ativo = 1'
@@ -47,6 +47,7 @@ function authCliente(): array {
     $st->execute([$token]);
     $cliente = $st->fetch();
     if (!$cliente) json_err('Sessão inválida ou expirada', 401);
+    $cliente['must_change_password'] = (int) $cliente['must_change_password'];
     // anexa o site do cliente (1:1 nesta fase; pega o primeiro)
     $st2 = pdo()->prepare('SELECT id, nome, site_key, dominio FROM analytics_sites WHERE cliente_id = ? ORDER BY id LIMIT 1');
     $st2->execute([$cliente['id']]);
