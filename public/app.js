@@ -71,10 +71,15 @@
     el("kpis").innerHTML =
       kpiCard(ov.visitas, "Visitas") + kpiCard(ov.visitantes, "Visitantes") +
       kpiCard(ov.whatsapp, "Cliques WhatsApp") + kpiCard(ov.checkout, "Cliques checkout") +
-      kpiCard(ov.conversao + "%", "Conversão") + kpiCard(ov.video_plays, "Plays de vídeo");
+      kpiCard(ov.conversao + "%", "Conversão") + kpiCard(ov.video_plays, "Plays de vídeo") +
+      kpiCard(fmtTime(ov.tempo_medio), "Tempo médio");
 
     var ts = await api("/timeseries");
-    drawLine("chartVisitas", ts.series.map(function (r) { return r.d.slice(5); }), ts.series.map(function (r) { return +r.visitas; }));
+    var tsLabels = ts.series.map(function (r) { return r.d.slice(5); });
+    drawLine("chartVisitas", tsLabels, [
+      { label: "Visitas", data: ts.series.map(function (r) { return +r.visitas; }), color: "#BC13FE", bg: "rgba(188,19,254,.12)" },
+      { label: "Visitantes", data: ts.series.map(function (r) { return +r.visitantes; }), color: "#2E2EFF" }
+    ]);
 
     var fn = await api("/funnel");
     var max = Math.max(1, fn.funnel[0].valor);
@@ -91,23 +96,36 @@
     var dv = await api("/breakdown?dim=device");
     drawDonut("chartDevice", dv.breakdown.map(function (r) { return r.chave; }), dv.breakdown.map(function (r) { return +r.total; }));
 
+    var wc = await api("/breakdown?dim=cta");
+    drawBar("chartWhats", wc.breakdown.map(function (r) { return CTA_LABELS[r.chave] || r.chave || "—"; }), wc.breakdown.map(function (r) { return +r.total; }));
+
     var vd = await api("/breakdown?dim=video");
     el("videos").innerHTML = vd.breakdown.length ? vd.breakdown.map(function (r) {
       return '<div class="row"><span>' + (r.chave ? esc(r.chave) : "—") + '</span><span>' + r.total + '</span></div>';
     }).join("") : '<div class="row"><span>Sem plays</span><span>0</span></div>';
   }
 
-  function drawLine(id, labels, data) {
+  var CTA_LABELS = { nav: "Topo", hero: "Herói", card: "Card de preço", cta_final: "CTA final", float: "Botão flutuante", mobile_bar: "Barra mobile", footer: "Rodapé", outro: "Outro" };
+  function fmtTime(s) { s = +s || 0; if (s < 60) return s + "s"; return Math.floor(s / 60) + "m " + (s % 60) + "s"; }
+  var AXES = { x: { ticks: { color: "#B8B8C0" }, grid: { color: "rgba(255,255,255,.05)" } }, y: { ticks: { color: "#B8B8C0", precision: 0 }, grid: { color: "rgba(255,255,255,.05)" }, beginAtZero: true } };
+
+  function drawLine(id, labels, series) {
     if (charts[id]) charts[id].destroy();
     charts[id] = new Chart(el(id), { type: "line",
-      data: { labels: labels, datasets: [{ data: data, borderColor: "#BC13FE", backgroundColor: "rgba(188,19,254,.12)", fill: true, tension: .3, pointRadius: 2 }] },
-      options: { plugins: { legend: { display: false } }, scales: { x: { ticks: { color: "#B8B8C0" }, grid: { color: "rgba(255,255,255,.05)" } }, y: { ticks: { color: "#B8B8C0" }, grid: { color: "rgba(255,255,255,.05)" }, beginAtZero: true } } } });
+      data: { labels: labels, datasets: series.map(function (s) { return { label: s.label, data: s.data, borderColor: s.color, backgroundColor: s.bg || "transparent", fill: !!s.bg, tension: .3, pointRadius: 2, borderWidth: 2 }; }) },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: series.length > 1, labels: { color: "#B8B8C0", boxWidth: 12 } } }, scales: AXES } });
+  }
+  function drawBar(id, labels, data) {
+    if (charts[id]) charts[id].destroy();
+    charts[id] = new Chart(el(id), { type: "bar",
+      data: { labels: labels, datasets: [{ data: data, backgroundColor: "#BC13FE", borderRadius: 4 }] },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: "#B8B8C0" }, grid: { display: false } }, y: AXES.y } } });
   }
   function drawDonut(id, labels, data) {
     if (charts[id]) charts[id].destroy();
     charts[id] = new Chart(el(id), { type: "doughnut",
       data: { labels: labels, datasets: [{ data: data, backgroundColor: ["#BC13FE", "#2E2EFF", "#7E7A92"], borderColor: "#0A0A0A" }] },
-      options: { plugins: { legend: { labels: { color: "#B8B8C0" } } } } });
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: "#B8B8C0" } } } } });
   }
 
   // start

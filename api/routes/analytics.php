@@ -71,8 +71,9 @@ if ($method === 'GET' && in_array($sub, ['overview','timeseries','sources','funn
         $wa = $q("SELECT COUNT(*) FROM analytics_events WHERE site_id=? AND tipo='whatsapp_click' AND created_at>=?", [$siteId, $since])->fetchColumn();
         $ck = $q("SELECT COUNT(*) FROM analytics_events WHERE site_id=? AND tipo='checkout_click' AND created_at>=?", [$siteId, $since])->fetchColumn();
         $plays = $q("SELECT COUNT(*) FROM analytics_events WHERE site_id=? AND tipo='video_play' AND created_at>=?", [$siteId, $since])->fetchColumn();
+        $tempo = $q("SELECT AVG(CAST(JSON_EXTRACT(meta,'\$.seconds') AS UNSIGNED)) FROM analytics_events WHERE site_id=? AND tipo='page_time' AND created_at>=?", [$siteId, $since])->fetchColumn();
         $conv = $visitas > 0 ? round(($wa / $visitas) * 100, 1) : 0;
-        json_ok(['range'=>$range,'visitas'=>(int)$visitas,'visitantes'=>(int)$visitantes,'whatsapp'=>(int)$wa,'checkout'=>(int)$ck,'video_plays'=>(int)$plays,'conversao'=>$conv]);
+        json_ok(['range'=>$range,'visitas'=>(int)$visitas,'visitantes'=>(int)$visitantes,'whatsapp'=>(int)$wa,'checkout'=>(int)$ck,'video_plays'=>(int)$plays,'conversao'=>$conv,'tempo_medio'=>$tempo!==null?(int)round($tempo):0]);
     }
 
     if ($sub === 'timeseries') {
@@ -111,6 +112,8 @@ if ($method === 'GET' && in_array($sub, ['overview','timeseries','sources','funn
             $rows = $q("SELECT device chave, COUNT(*) total FROM analytics_events WHERE site_id=? AND tipo='pageview' AND created_at>=? GROUP BY device ORDER BY total DESC", [$siteId, $since])->fetchAll();
         } elseif ($dim === 'video') {
             $rows = $q("SELECT label chave, COUNT(*) total FROM analytics_events WHERE site_id=? AND tipo='video_play' AND created_at>=? GROUP BY label ORDER BY total DESC", [$siteId, $since])->fetchAll();
+        } elseif ($dim === 'cta') {
+            $rows = $q("SELECT label chave, COUNT(*) total FROM analytics_events WHERE site_id=? AND tipo='whatsapp_click' AND created_at>=? GROUP BY label ORDER BY total DESC", [$siteId, $since])->fetchAll();
         } else {
             json_err('dim inválida', 400);
         }

@@ -66,7 +66,7 @@ try {
     $hash = password_hash($seed, PASSWORD_BCRYPT, ['cost' => 12]);
     $db->prepare("INSERT INTO analytics_clientes (nome, email, password_hash)
                   VALUES ('Daniela Ferrari', 'removido@exemplo.com', ?)
-                  ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), ativo = 1")
+                  ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), ativo = 1, must_change_password = 1")
        ->execute([$hash]);
     $clienteId = (int) $db->query("SELECT id FROM analytics_clientes WHERE email='removido@exemplo.com'")->fetchColumn();
     echo "✓ Cliente Daniela (id $clienteId)\n";
