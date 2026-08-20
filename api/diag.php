@@ -88,6 +88,52 @@ try {
                AND created_at >= NOW() - INTERVAL 30 DAY GROUP BY fonte ORDER BY v DESC LIMIT 10");
         $st->execute([$sid]);
         foreach ($st->fetchAll() as $r) printf("  %-20s %d\n", $r['fonte'], $r['v']);
+
+        h('8) EVENTOS POR TIPO — o teste decisivo da coleta');
+        echo "  (se so aparecer 'pageview', o rastreador esta gravando pela metade)\n\n";
+        $st = $db->prepare("SELECT tipo, COUNT(*) total, COUNT(DISTINCT visitor_id) visitantes,
+               MAX(created_at) ultimo FROM analytics_events WHERE site_id=?
+               GROUP BY tipo ORDER BY total DESC");
+        $st->execute([$sid]);
+        foreach ($st->fetchAll() as $r) {
+            printf("  %-16s total=%-5d visitantes=%-5d ultimo=%s\n",
+                   $r['tipo'], $r['total'], $r['visitantes'], $r['ultimo']);
+        }
+
+        h('9) DISPOSITIVO E REFERRER (tudo que ja foi coletado)');
+        $st = $db->prepare("SELECT device, COUNT(*) t FROM analytics_events
+               WHERE site_id=? AND tipo='pageview' GROUP BY device ORDER BY t DESC");
+        $st->execute([$sid]);
+        foreach ($st->fetchAll() as $r) printf("  device %-10s %d\n", $r['device'], $r['t']);
+        $st = $db->prepare("SELECT COALESCE(NULLIF(referrer,''),'(vazio)') ref, COUNT(*) t
+               FROM analytics_events WHERE site_id=? AND tipo='pageview'
+               GROUP BY ref ORDER BY t DESC LIMIT 10");
+        $st->execute([$sid]);
+        foreach ($st->fetchAll() as $r) printf("  ref %-40s %d\n", mb_substr($r['ref'], 0, 40), $r['t']);
+
+        h('10) ULTIMOS 25 EVENTOS CRUS (para farejar bot/teste)');
+        $st = $db->prepare("SELECT created_at, tipo, label, device, visitor_id, path
+               FROM analytics_events WHERE site_id=? ORDER BY id DESC LIMIT 25");
+        $st->execute([$sid]);
+        foreach ($st->fetchAll() as $r) {
+            printf("  %s | %-15s | %-10s | %-8s | vid=%s | %s\n",
+                   $r['created_at'], $r['tipo'], $r['label'] ?? '-', $r['device'],
+                   mb_substr($r['visitor_id'], 0, 12), $r['path']);
+        }
+
+        h('11) O PICO DE 19/08 — quantos visitantes distintos e de onde');
+        $st = $db->prepare("SELECT visitor_id, COUNT(*) eventos, MIN(created_at) primeiro,
+               MAX(created_at) ultimo, MAX(device) device
+               FROM analytics_events WHERE site_id=? AND DATE(created_at)='2026-08-19'
+               GROUP BY visitor_id ORDER BY primeiro");
+        $st->execute([$sid]);
+        $pico = $st->fetchAll();
+        if (!$pico) echo "  (nenhum evento em 19/08)\n";
+        foreach ($pico as $r) {
+            printf("  vid=%-14s eventos=%-3d %s -> %s (%s)\n",
+                   mb_substr($r['visitor_id'], 0, 14), $r['eventos'],
+                   $r['primeiro'], $r['ultimo'], $r['device']);
+        }
     }
 
     echo "\nOK — nada foi alterado. APAGUE api/diag.php depois de ler.\n";
