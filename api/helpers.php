@@ -58,9 +58,25 @@ function authCliente(): array {
     $cliente = $st->fetch();
     if (!$cliente) json_err('Sessão inválida ou expirada', 401);
     $cliente['must_change_password'] = (int) $cliente['must_change_password'];
-    // anexa o site do cliente (1:1 nesta fase; pega o primeiro)
-    $st2 = pdo()->prepare('SELECT id, nome, site_key, dominio FROM analytics_sites WHERE cliente_id = ? ORDER BY id LIMIT 1');
-    $st2->execute([$cliente['id']]);
-    $cliente['site'] = $st2->fetch() ?: null;
+    // Anexa o site. Preferência: vínculo direto via analytics_clientes.site_id — é o que
+    // permite mais de uma pessoa acompanhar o mesmo site (dono + cliente).
+    // O catch cobre bancos onde a coluna ainda não foi criada (cai no vínculo por posse).
+    $site = null;
+    try {
+        $st2 = pdo()->prepare(
+            'SELECT s.id, s.nome, s.site_key, s.dominio
+             FROM analytics_clientes c
+             JOIN analytics_sites s ON s.id = c.site_id
+             WHERE c.id = ?'
+        );
+        $st2->execute([$cliente['id']]);
+        $site = $st2->fetch() ?: null;
+    } catch (PDOException) {}
+    if (!$site) {
+        $st2 = pdo()->prepare('SELECT id, nome, site_key, dominio FROM analytics_sites WHERE cliente_id = ? ORDER BY id LIMIT 1');
+        $st2->execute([$cliente['id']]);
+        $site = $st2->fetch() ?: null;
+    }
+    $cliente['site'] = $site;
     return $cliente;
 }
