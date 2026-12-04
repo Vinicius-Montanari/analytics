@@ -1,57 +1,65 @@
 <?php
-// Cria o usuário de acompanhamento da Framelink com acesso ao site da Daniela.
-// Idempotente. Protegido por ?key=ADMIN_SEED_PASSWORD. APAGUE após rodar.
-require_once __DIR__ . '/db.php';
-header('Content-Type: text/plain; charset=utf-8');
-
-$seed = env('ADMIN_SEED_PASSWORD');
-if (!$seed || !hash_equals($seed, (string) ($_GET['key'] ?? ''))) {
-    http_response_code(403);
-    echo "Proibido\n";
+// Cria ou reseta uma conta de acesso ao painel, ligada a um site.
+// Só roda pelo terminal do servidor (no EasyPanel: Console do app):
+//
+//   php api/add-user.php <email> "<nome>" [site_id]
+//
+// Sem site_id, usa o primeiro site cadastrado. A senha provisória é gerada aqui,
+// aparece uma vez na tela e precisa ser trocada no primeiro acesso.
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
     exit;
 }
 
-$EMAIL = 'removido@exemplo.com';   // o login normaliza para minúsculas
-$NOME  = 'Framelink - Acompanhamento';
-$SENHA = 'removido@exemplo.com';
+require_once __DIR__ . '/db.php';
+
+[, $email, $nome, $siteArg] = array_pad($argv, 4, null);
+$email = strtolower(trim((string) $email));
+$nome = trim((string) $nome);
+if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $nome === '') {
+    fwrite(STDERR, "Uso: php api/add-user.php <email> \"<nome>\" [site_id]\n");
+    exit(1);
+}
 
 try {
     $db = pdo();
 
-    // 1) coluna de vinculo direto — permite varios usuarios verem o mesmo site
+    // Vínculo direto com o site: permite várias pessoas acompanharem o mesmo site.
     if (!$db->query("SHOW COLUMNS FROM analytics_clientes LIKE 'site_id'")->fetch()) {
         $db->exec('ALTER TABLE analytics_clientes ADD COLUMN site_id INT UNSIGNED NULL');
         echo "OK  coluna analytics_clientes.site_id criada\n";
-    } else {
-        echo "..  coluna site_id ja existia\n";
     }
 
-    // 2) site a ser acompanhado
-    $site = $db->query('SELECT id, nome FROM analytics_sites ORDER BY id LIMIT 1')->fetch();
-    if (!$site) { echo "ERRO: nenhum site cadastrado.\n"; exit; }
-    $siteId = (int) $site['id'];
-    echo "..  site alvo: id={$siteId} ({$site['nome']})\n";
+    if ($siteArg !== null) {
+        $st = $db->prepare('SELECT id, nome FROM analytics_sites WHERE id = ?');
+        $st->execute([(int) $siteArg]);
+        $site = $st->fetch();
+    } else {
+        $site = $db->query('SELECT id, nome FROM analytics_sites ORDER BY id LIMIT 1')->fetch();
+    }
+    if (!$site) {
+        fwrite(STDERR, "ERRO: site não encontrado.\n");
+        exit(1);
+    }
 
-    // 3) cria ou reseta o usuario
-    $hash = password_hash($SENHA, PASSWORD_BCRYPT, ['cost' => 12]);
+    $senha = rtrim(strtr(base64_encode(random_bytes(12)), '+/', '-_'), '=');
+    $hash = password_hash($senha, PASSWORD_BCRYPT, ['cost' => 12]);
     $st = $db->prepare(
         'INSERT INTO analytics_clientes (nome, email, password_hash, ativo, must_change_password, site_id)
          VALUES (?,?,?,1,1,?)
          ON DUPLICATE KEY UPDATE nome=VALUES(nome), password_hash=VALUES(password_hash),
                                  ativo=1, must_change_password=1, site_id=VALUES(site_id)'
     );
-    $st->execute([$NOME, $EMAIL, $hash, $siteId]);
-    echo "OK  usuario gravado (linhas afetadas: {$st->rowCount()})\n";
+    $st->execute([$nome, $email, $hash, (int) $site['id']]);
 
-    echo "\n== CONTAS DE LOGIN ==\n";
-    foreach ($db->query('SELECT id, nome, email, ativo, must_change_password, site_id
-                         FROM analytics_clientes ORDER BY id')->fetchAll() as $c) {
-        printf("  id=%d | %-28s | %s\n", $c['id'], $c['nome'], $c['email']);
-        printf("        ativo=%d | trocar_senha=%d | site_id=%s\n",
-               $c['ativo'], $c['must_change_password'], $c['site_id'] ?? 'NULL (usa posse)');
-    }
+    // Senha resetada derruba as sessões abertas dessa conta.
+    $db->prepare('DELETE s FROM analytics_sessoes s JOIN analytics_clientes c ON c.id = s.cliente_id WHERE c.email = ?')
+       ->execute([$email]);
 
-    echo "\nA Daniela nao foi tocada. APAGUE api/add-user.php depois de rodar.\n";
+    echo "OK  {$email} com acesso ao site {$site['id']} ({$site['nome']})\n";
+    echo "    Senha provisória: {$senha}\n";
+    echo "    Ela vale até o primeiro login, quando o painel pede uma senha nova.\n";
 } catch (Throwable $e) {
-    echo "ERRO: " . $e->getMessage() . "\n";
+    fwrite(STDERR, 'ERRO: ' . $e->getMessage() . "\n");
+    exit(1);
 }

@@ -54,7 +54,7 @@ function authCliente(): array {
          JOIN analytics_clientes c ON c.id = s.cliente_id
          WHERE s.token = ? AND s.expires_at > NOW() AND c.ativo = 1'
     );
-    $st->execute([$token]);
+    $st->execute([token_hash($token)]);
     $cliente = $st->fetch();
     if (!$cliente) json_err('Sessão inválida ou expirada', 401);
     $cliente['must_change_password'] = (int) $cliente['must_change_password'];
@@ -79,4 +79,89 @@ function authCliente(): array {
     }
     $cliente['site'] = $site;
     return $cliente;
+}
+
+// ---------------------------------------------------------------------------
+// Sessão: o banco guarda só o SHA-256 do token. Quem ler a tabela não consegue
+// usar as sessões; o token em si só existe no navegador do cliente.
+function token_hash(string $token): string {
+    return hash('sha256', $token);
+}
+
+// IP de quem chamou. Atrás do proxy do EasyPanel o IP real é o primeiro do X-Forwarded-For.
+function client_ip(?array $server = null): string {
+    $server ??= $_SERVER;
+    $xff = trim(explode(',', (string) ($server['HTTP_X_FORWARDED_FOR'] ?? ''))[0]);
+    if ($xff !== '' && filter_var($xff, FILTER_VALIDATE_IP)) return $xff;
+    return (string) ($server['REMOTE_ADDR'] ?? '0.0.0.0');
+}
+
+// ---------------------------------------------------------------------------
+// Limite de tentativas de login (falhas nos últimos 15 minutos).
+// Por e-mail e IP pega o caso comum; só por e-mail pega quem troca de IP (ou forja o
+// X-Forwarded-For); só por IP pega quem testa muitos e-mails.
+const LOGIN_JANELA_MIN = 15;
+const LOGIN_MAX_EMAIL_IP = 5;
+const LOGIN_MAX_EMAIL = 20;
+const LOGIN_MAX_IP = 30;
+
+function login_bloqueado(int $porEmailIp, int $porEmail, int $porIp): bool {
+    return $porEmailIp >= LOGIN_MAX_EMAIL_IP || $porEmail >= LOGIN_MAX_EMAIL || $porIp >= LOGIN_MAX_IP;
+}
+
+// Se o banco recusar (ex.: sem permissão de CREATE), o limite desliga e o login segue
+// funcionando; o erro vai para o log do PHP.
+function login_falhas_seguro(callable $fn, $padrao) {
+    try { return $fn(); } catch (\Throwable $e) {
+        error_log('[analytics] limite de login indisponível: ' . $e->getMessage());
+        return $padrao;
+    }
+}
+
+function login_falhas_tabela(): void {
+    static $pronto = false;
+    if ($pronto) return;
+    pdo()->exec('CREATE TABLE IF NOT EXISTS analytics_login_falhas (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        email VARCHAR(190) NOT NULL,
+        ip VARCHAR(45) NOT NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_email (email, created_at),
+        INDEX idx_ip (ip, created_at)
+    )');
+    $pronto = true;
+}
+
+function login_excedeu_limite(string $email, string $ip): bool {
+    return login_falhas_seguro(fn () => login_contar_e_decidir($email, $ip), false);
+}
+
+function login_contar_e_decidir(string $email, string $ip): bool {
+    login_falhas_tabela();
+    $st = pdo()->prepare(
+        'SELECT COALESCE(SUM(email = ? AND ip = ?), 0) AS email_ip,
+                COALESCE(SUM(email = ?), 0)            AS email,
+                COALESCE(SUM(ip = ?), 0)               AS ip
+         FROM analytics_login_falhas
+         WHERE created_at >= NOW() - INTERVAL ' . LOGIN_JANELA_MIN . ' MINUTE
+           AND (email = ? OR ip = ?)'
+    );
+    $st->execute([$email, $ip, $email, $ip, $email, $ip]);
+    $c = $st->fetch();
+    return login_bloqueado((int) $c['email_ip'], (int) $c['email'], (int) $c['ip']);
+}
+
+function login_registrar_falha(string $email, string $ip): void {
+    login_falhas_seguro(function () use ($email, $ip) {
+        login_falhas_tabela();
+        pdo()->prepare('INSERT INTO analytics_login_falhas (email, ip) VALUES (?, ?)')->execute([$email, $ip]);
+        pdo()->exec('DELETE FROM analytics_login_falhas WHERE created_at < NOW() - INTERVAL 1 DAY');
+    }, null);
+}
+
+function login_limpar_falhas(string $email, string $ip): void {
+    login_falhas_seguro(function () use ($email, $ip) {
+        login_falhas_tabela();
+        pdo()->prepare('DELETE FROM analytics_login_falhas WHERE email = ? AND ip = ?')->execute([$email, $ip]);
+    }, null);
 }

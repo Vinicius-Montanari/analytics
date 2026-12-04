@@ -5,15 +5,26 @@ $sub = segment(1); // login | me | logout | overview | timeseries | sources | fu
 // POST /api/analytics/login
 if ($method === 'POST' && $sub === 'login') {
     $b = body();
-    if (empty($b['email']) || empty($b['password'])) json_err('Email e senha são obrigatórios');
+    if (empty($b['email']) || empty($b['password']) || !is_string($b['email']) || !is_string($b['password'])) {
+        json_err('Email e senha são obrigatórios');
+    }
+    $email = mb_substr(strtolower(trim($b['email'])), 0, 190);
+    $ip = client_ip();
+    if (login_excedeu_limite($email, $ip)) {
+        json_err('Muitas tentativas. Tente de novo em ' . LOGIN_JANELA_MIN . ' minutos.', 429);
+    }
     $st = pdo()->prepare('SELECT * FROM analytics_clientes WHERE email = ? AND ativo = 1');
-    $st->execute([strtolower(trim($b['email']))]);
+    $st->execute([$email]);
     $c = $st->fetch();
-    if (!$c || !password_verify($b['password'], $c['password_hash'])) json_err('Email ou senha incorretos', 401);
+    if (!$c || !password_verify($b['password'], $c['password_hash'])) {
+        login_registrar_falha($email, $ip);
+        json_err('Email ou senha incorretos', 401);
+    }
+    login_limpar_falhas($email, $ip);
     $token = bin2hex(random_bytes(32));
     $expires = date('Y-m-d H:i:s', strtotime('+30 days'));
     pdo()->prepare('INSERT INTO analytics_sessoes (cliente_id, token, expires_at) VALUES (?,?,?)')
-         ->execute([$c['id'], $token, $expires]);
+         ->execute([$c['id'], token_hash($token), $expires]);
     json_ok(['token' => $token, 'cliente' => ['id' => $c['id'], 'nome' => $c['nome'], 'email' => $c['email'], 'must_change' => (int) ($c['must_change_password'] ?? 0)]]);
 }
 
@@ -26,7 +37,7 @@ if ($method === 'GET' && $sub === 'me') {
 if ($method === 'DELETE' && $sub === 'logout') {
     $h = auth_header();
     if (str_starts_with($h, 'Bearer ')) {
-        pdo()->prepare('DELETE FROM analytics_sessoes WHERE token = ?')->execute([trim(substr($h, 7))]);
+        pdo()->prepare('DELETE FROM analytics_sessoes WHERE token = ?')->execute([token_hash(trim(substr($h, 7)))]);
     }
     json_ok(['logged_out' => true]);
 }
